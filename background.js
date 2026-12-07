@@ -1,4 +1,5 @@
 import { sync, getSettings, unreadIds, markRead } from './github.js';
+import { prKey, addToPrGroup } from './tab-group.js';
 
 async function setup() {
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -10,8 +11,12 @@ async function setup() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   setup();
+  groupOpenPrTabs();
 });
-chrome.runtime.onStartup.addListener(setup);
+chrome.runtime.onStartup.addListener(() => {
+  setup();
+  groupOpenPrTabs();
+});
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'sync') sync();
@@ -20,6 +25,10 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'sync') {
     sync().then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg?.type === 'groupTab') {
+    addToPrGroup(msg.tabId, { expand: msg.expand }).then(() => sendResponse({ ok: true }));
     return true;
   }
   if (msg?.type === 'settingsChanged') {
@@ -48,13 +57,49 @@ chrome.notifications.onClicked.addListener(async (nid) => {
   await markRead([id]);
   const win = await chrome.windows.getLastFocused();
   const tab = await chrome.tabs.create({ url, windowId: win.id, active: true });
-  const { settings } = await chrome.storage.local.get('settings');
-  const name = settings?.groupName || 'Pull Requests';
-  const [group] = await chrome.tabGroups.query({ windowId: win.id, title: name });
-  if (group) await chrome.tabs.group({ groupId: group.id, tabIds: [tab.id] });
-  else {
-    const gid = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: win.id } });
-    await chrome.tabGroups.update(gid, { title: name, color: settings?.groupColor || 'purple' });
-  }
+  await addToPrGroup(tab.id, { expand: true });
   await chrome.windows.update(win.id, { focused: true });
 });
+
+// ---------- Direct PR tabs ----------
+// Any tab that lands on a PR (pasted URL, link click, GitHub navigation) joins the PR group, like Arc.
+// A tab is grouped only when it arrives at a different PR, so a PR tab the user drags out of the
+// group stays out until it navigates to another PR. Tabs in the user's own groups are left alone.
+
+// Last PR seen per tab, kept in session storage so it survives the service worker sleeping.
+let keysLoaded;
+const lastKeys = () => (keysLoaded ||= chrome.storage.session.get('prTabKeys').then((r) => r.prTabKeys || {}));
+
+async function onTabUrl(tab, url) {
+  const key = prKey(url);
+  const keys = await lastKeys();
+  if ((keys[tab.id] ?? null) === key) return;
+  if (key) keys[tab.id] = key; else delete keys[tab.id];
+  await chrome.storage.session.set({ prTabKeys: keys });
+  if (!key) return;
+  markReadByKey(key);
+  if (tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) return;
+  await addToPrGroup(tab.id, { expand: tab.active });
+}
+
+async function markReadByKey(key) {
+  const { state, pinned } = await chrome.storage.local.get(['state', 'pinned']);
+  const prs = [...Object.values(state?.sections || {}).flat(), ...Object.values(pinned || {})];
+  const ids = [...new Set(prs.filter((p) => p?.url && prKey(p.url) === key).map((p) => p.id))];
+  if (ids.length) await markRead(ids);
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url) onTabUrl(tab, changeInfo.url).catch(() => {});
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const keys = await lastKeys();
+  if (tabId in keys) { delete keys[tabId]; await chrome.storage.session.set({ prTabKeys: keys }); }
+});
+
+// On startup/install, gather PR tabs that are already open and ungrouped.
+async function groupOpenPrTabs() {
+  const tabs = await chrome.tabs.query({ url: 'https://github.com/*/*/pull/*' });
+  for (const tab of tabs) await onTabUrl(tab, tab.url || tab.pendingUrl).catch(() => {});
+}

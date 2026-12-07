@@ -279,7 +279,6 @@ function renderItem(p, unread, inRepoGroup, folderKey) {
 // Opens the PR in the "Pull Requests" tab group of this window (the Arc-style space), reusing an existing tab.
 async function openPR(p, activate = true, background = false) {
   markRead([p.id]);
-  const settings = await getSettings();
   const win = await chrome.windows.getCurrent();
   const tabs = await chrome.tabs.query({ windowId: win.id });
   let tab = tabs.find((t) => sameUrl(t.url || t.pendingUrl, p.url));
@@ -288,14 +287,7 @@ async function openPR(p, activate = true, background = false) {
   } else {
     tab = await chrome.tabs.create({ url: p.url, windowId: win.id, active: activate && !background });
   }
-  const [group] = await chrome.tabGroups.query({ windowId: win.id, title: settings.groupName });
-  if (group) {
-    if (tab.groupId !== group.id) await chrome.tabs.group({ groupId: group.id, tabIds: [tab.id] });
-    if (group.collapsed && activate && !background) await chrome.tabGroups.update(group.id, { collapsed: false });
-  } else {
-    const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: win.id } });
-    await chrome.tabGroups.update(groupId, { title: settings.groupName, color: settings.groupColor });
-  }
+  await chrome.runtime.sendMessage({ type: 'groupTab', tabId: tab.id, expand: activate && !background });
 }
 
 // entries: [label, fn, checked?] or '-' for a divider
