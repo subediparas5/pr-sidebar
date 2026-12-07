@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { prKey, addToPrGroup } from '../tab-group.js';
+import { prKey, addToPrGroup, wantedPRs, syncPrTabs } from '../tab-group.js';
 
 test('prKey recognises PR URLs and their sub-pages only', () => {
   assert.equal(prKey('https://github.com/Foo/Bar/pull/12'), 'foo/bar#12');
@@ -41,4 +41,42 @@ test('concurrent PR tabs share one group; pinned and closed tabs are skipped', a
   assert.equal(groups[0].title, 'PRs');
   assert.equal(groups[0].color, 'purple');
   assert.equal(groups[0].collapsed, false);
+});
+
+const pr = (n, extra = {}) => ({ id: String(n), url: `https://github.com/acme/api/pull/${n}`, repo: 'acme/api', updatedAt: new Date().toISOString(), ...extra });
+
+test('wantedPRs mirrors the sidebar: pins first, deduped, filtered', () => {
+  const state = { viewer: { login: 'me' }, order: ['review', 'created'], sections: {
+    review: [pr(1), pr(2, { isDraft: true })], created: [pr(1), pr(3, { repo: 'acme/hidden' }), pr(4, { updatedAt: '2000-01-01T00:00:00Z' })], mentioned: [pr(9)] } };
+  const pinned = { 5: pr(5), 6: pr(6, { accountLogin: 'someone-else' }) };
+  const keys = (w) => w.map((x) => x.key.split('#')[1]);
+  assert.deepEqual(keys(wantedPRs(state, pinned, { timeRangeDays: 7 }, { hideDrafts: true, hiddenRepos: ['acme/hidden'] })), ['5', '1']);
+  assert.deepEqual(keys(wantedPRs(state, {}, {}, {})), ['1', '2', '3', '4']);
+  assert.deepEqual(keys(wantedPRs(state, {}, {}, {}, 2)), ['1', '2']);
+  assert.deepEqual(wantedPRs({ ...state, needsLogin: true }), []);
+});
+
+test('syncPrTabs opens missing PRs in one group, skips dismissed and closes stale ones', async () => {
+  const tabs = new Map([[1, { id: 1, windowId: 9, url: 'https://github.com/acme/api/pull/1', active: false, groupId: -1 }],
+    [2, { id: 2, windowId: 9, url: 'https://github.com/acme/api/pull/7', active: false, groupId: -1 }]]);
+  const groups = []; let next = 10; const opened = [];
+  globalThis.chrome = {
+    storage: { local: { get: async () => ({ settings: { groupName: 'PRs' } }) } },
+    windows: { getAll: async () => [{ id: 9, focused: true }] },
+    tabGroups: { query: async ({ title }) => groups.filter((g) => g.title === title), update: async (id, p) => Object.assign(groups.find((g) => g.id === id), p) },
+    tabs: {
+      query: async () => [...tabs.values()],
+      create: async ({ url, windowId }) => { const t = { id: next++, url, windowId, groupId: -1 }; tabs.set(t.id, t); return t; },
+      group: async ({ groupId, tabIds }) => { const id = groupId ?? 100 + groups.length; if (groupId == null) groups.push({ id, windowId: 9 }); tabIds.forEach((t) => (tabs.get(t).groupId = id)); return id; },
+      remove: async (id) => tabs.delete(id),
+    },
+  };
+  const wanted = [1, 2, 3].map((n) => ({ key: `acme/api#${n}`, url: `https://github.com/acme/api/pull/${n}` }));
+  const result = await syncPrTabs(wanted, { autoOpened: { 'acme/api#7': true }, dismissed: { 'acme/api#3': true }, onOpened: (id) => opened.push(id) });
+  assert.deepEqual(Object.keys(result), ['acme/api#2']);
+  assert.equal(opened.length, 1);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].title, 'PRs');
+  assert.ok(!tabs.has(2), 'tab for a PR that left the sidebar is closed');
+  assert.ok(tabs.has(1), 'user-opened tab is kept');
 });

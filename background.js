@@ -1,5 +1,5 @@
 import { sync, getSettings, unreadIds, markRead } from './github.js';
-import { prKey, addToPrGroup } from './tab-group.js';
+import { prKey, addToPrGroup, wantedPRs, syncPrTabs } from './tab-group.js';
 
 async function setup() {
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -11,11 +11,11 @@ async function setup() {
 
 chrome.runtime.onInstalled.addListener((details) => {
   setup();
-  groupOpenPrTabs();
+  groupOpenPrTabs().then(scheduleTabSync);
 });
 chrome.runtime.onStartup.addListener(() => {
   setup();
-  groupOpenPrTabs();
+  groupOpenPrTabs().then(scheduleTabSync);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -46,6 +46,7 @@ async function updateBadge() {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.state || changes.seen)) updateBadge();
+  if (area === 'local' && (changes.state || changes.pinned || changes.settings || changes.view)) scheduleTabSync();
 });
 
 // Clicking a notification opens the PR (or the sidebar's PRs for a summary notification).
@@ -77,7 +78,7 @@ async function onTabUrl(tab, url) {
   if (key) keys[tab.id] = key; else delete keys[tab.id];
   await chrome.storage.session.set({ prTabKeys: keys });
   if (!key) return;
-  markReadByKey(key);
+  if (tab.active) markReadByKey(key);
   if (tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) return;
   await addToPrGroup(tab.id, { expand: tab.active });
 }
@@ -93,13 +94,60 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url) onTabUrl(tab, changeInfo.url).catch(() => {});
 });
 
-chrome.tabs.onRemoved.addListener(async (tabId) => {
+// Viewing a PR tab (not just having it open in the background) marks it read.
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const key = (await lastKeys())[tabId];
+  if (key) markReadByKey(key);
+});
+
+// Closing a PR tab yourself means "not now": the live folder won't reopen it until Chrome restarts.
+chrome.tabs.onRemoved.addListener(async (tabId, { isWindowClosing }) => {
   const keys = await lastKeys();
-  if (tabId in keys) { delete keys[tabId]; await chrome.storage.session.set({ prTabKeys: keys }); }
+  if (!(tabId in keys)) return;
+  const key = keys[tabId];
+  delete keys[tabId];
+  await chrome.storage.session.set({ prTabKeys: keys });
+  if (!isWindowClosing) {
+    const { dismissedPrs = {} } = await chrome.storage.session.get('dismissedPrs');
+    dismissedPrs[key] = true;
+    await chrome.storage.session.set({ dismissedPrs });
+  }
 });
 
 // On startup/install, gather PR tabs that are already open and ungrouped.
 async function groupOpenPrTabs() {
   const tabs = await chrome.tabs.query({ url: 'https://github.com/*/*/pull/*' });
   for (const tab of tabs) await onTabUrl(tab, tab.url || tab.pendingUrl).catch(() => {});
+}
+
+// ---------- Live folder ----------
+// Every PR the sidebar shows stays open as a tab in the PR group, updated after each refresh.
+// New tabs load in the background and are then discarded, so they cost little memory but keep their titles.
+
+let tabSyncTimer;
+function scheduleTabSync() {
+  clearTimeout(tabSyncTimer);
+  tabSyncTimer = setTimeout(() => syncLiveFolder().catch((e) => console.warn('PR tab sync failed', e)), 1000);
+}
+
+async function syncLiveFolder() {
+  const settings = await getSettings();
+  if (!settings.keepTabsOpen) return;
+  const { state, pinned, view, autoOpenedPrs = {} } = await chrome.storage.local.get(['state', 'pinned', 'view', 'autoOpenedPrs']);
+  if (!state?.sections || state.needsLogin) return;
+  const { dismissedPrs = {} } = await chrome.storage.session.get('dismissedPrs');
+  const next = await syncPrTabs(wantedPRs(state, pinned, settings, view), {
+    autoOpened: autoOpenedPrs, dismissed: dismissedPrs, onOpened: discardWhenLoaded,
+  });
+  await chrome.storage.local.set({ autoOpenedPrs: next });
+}
+
+function discardWhenLoaded(tabId) {
+  const done = () => { chrome.tabs.onUpdated.removeListener(listener); clearTimeout(timer); discard(); };
+  const listener = (id, info) => { if (id === tabId && info.status === 'complete') done(); };
+  const timer = setTimeout(done, 20000);
+  const discard = async () => {
+    try { const t = await chrome.tabs.get(tabId); if (!t.active && !t.discarded) await chrome.tabs.discard(tabId); } catch {}
+  };
+  chrome.tabs.onUpdated.addListener(listener);
 }

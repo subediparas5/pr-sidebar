@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS = {
   intervalMinutes: 2,
   groupName: 'Pull Requests',
   groupColor: 'blue',
+  keepTabsOpen: true, // keep every sidebar PR open as a tab in the PR group, like an Arc folder
 };
 
 export async function getSettings() {

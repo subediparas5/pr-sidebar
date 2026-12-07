@@ -16,6 +16,7 @@ async function renderAccount() {
   $('interval').value = String(s.intervalMinutes);
   $('color').value = s.groupColor;
   $('notify').checked = s.notify;
+  $('keep-tabs').checked = s.keepTabsOpen;
   (s.customFolders || []).forEach(addFolderRow);
   $('sections').innerHTML = Object.entries(SECTIONS)
     .map(([k, v]) => `<label class="check"><span class="name">${v.title}</span><input type="checkbox" data-key="${k}" ${s.sections[k] ? 'checked' : ''}/></label>`)
@@ -52,6 +53,7 @@ $('save').addEventListener('click', async () => {
       settings: {
         ...prev, sections,
         notify: $('notify').checked,
+        keepTabsOpen: $('keep-tabs').checked,
         customFolders: [...document.querySelectorAll('.cf')]
           .map((r) => ({ id: r.dataset.id, title: r.querySelector('.t').value.trim(), query: r.querySelector('.q').value.trim() }))
           .filter((f) => f.query),
