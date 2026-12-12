@@ -1,5 +1,5 @@
-# Extension icon
+# PR Sidebar icons
 
-The blue folder is an SVG recreation of the Arc Live Folder reference. The white GitHub mark is copied from the installed Arc application's `ARCClients_BaseAssets.bundle/Contents/Resources/github-white.svg` and preserved in `github-mark.svg`.
+The extension mark is a stack of review sheets. Three commits form a white check, with a mint Git branch rising from the middle commit. `icon.svg` supplies the 48 and 128 px PNGs. `icon-small.svg` simplifies the stack and thickens the branch lines for the 16 and 32 px toolbar PNGs and the settings favicon. Render the vectors at their target widths with a transparent background (exports made with resvg). The monochrome versions live in `design/`.
 
-`icon.svg` is the source for the 48 and 128 px exports. `icon-small.svg` uses a slightly larger mark and heavier outlines for the 16 and 32 px toolbar exports. The PNGs have transparent backgrounds and are rendered directly from these vectors with macOS AppKit.
+The local UI sprite contains the named outline symbols from Tabler Icons 3.34.1. It ships with the [MIT license](tabler-license.txt). No remote scripts, fonts or icon services are required.

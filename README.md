@@ -2,11 +2,11 @@
 
 # PR Sidebar
 
-GitHub pull requests in Arc-style live folders, inside Chrome's side panel.
+Track GitHub pull requests, reviews and CI checks in Chrome's side panel.
 
 <img src="docs/screenshots/sidebar.png" width="816" alt="PR Sidebar in light and dark themes, showing review requests, created PRs, assigned PRs, status filters, and the cached time filter." />
 
-*Sample data: real projects with fictional pull requests and authors.*
+*Screenshots use sample repositories, pull requests and accounts.*
 
 ## Sign in once, on GitHub
 
@@ -14,26 +14,26 @@ PR Sidebar uses the **existing GitHub session in the same Chrome profile**. No O
 
 It can read the repositories your GitHub web session can access. Organization SSO still applies: complete SSO on GitHub if prompted, then refresh. Separate Chrome profiles have separate GitHub sessions. GitHub Enterprise Server is not supported.
 
+<img src="docs/screenshots/states.png" width="816" alt="The sidebar loading pull requests, prompting for sign-in, and offering a retry after a connection failure." />
+
 ## Live folders
 
 - An account header, search toolbar, and collapsible folders with repository avatars, unread timeline dots, and review/CI badges. Light and dark themes follow your system.
 - **Review**, **Changes**, **Failing**, and **Ready** quick filters narrow your category folders and pinned PRs. Their counts include each matching PR once.
-- Tags explain why a PR appears: **Needs your review**, **Opened by you**, **Team review**, **Assigned to you**, and more.
+- Tags include **Needs review**, **Opened by you**, **Team review**, **Assigned to you**, and **Checks failing**.
 - Use **View options** to filter repositories or group rows by repository; choose categories in Settings. A PR may appear in each relevant folder.
 - Search and a visible time filter: 24 hours, 3 days, week, 2 weeks, month, 3 months, or **Any time** (default). Switching dates filters every folder, including pins, by the PR's last update immediately from the cache, without a network request.
-- New PRs get unread dots. Up to three unread/current PRs peek out of a collapsed folder.
+- New PRs get unread dots. Collapsed folders show up to three repository avatars for unread or active PRs.
 - Click a PR to open it in the **Pull Requests** tab group, reusing an existing tab. Cmd/Ctrl-click or middle-click opens in the background.
 - Right-click a PR to pin it, change read status, copy its link, or open it in a new window. Pinned PRs remain available after leaving their original folder.
 - Custom GitHub search folders, repository grouping, draft hiding, and optional desktop notifications.
-- Refreshes the stored cache every two minutes by default, or on demand with the refresh button. Opening the sidebar reuses a fresh cache and refreshes a stale one. Completed PRs leave open categories on the next refresh; the optional Recently merged category retains merged PRs.
+- The sidebar shows placeholders on first load and keeps saved results visible during refresh. It checks for updates every two minutes by default. The refresh button checks immediately. Completed PRs leave open categories on the next refresh. The optional Recently merged category retains merged PRs.
 
 Keyboard: `Command+Shift+P` on macOS or `Ctrl+Shift+P` on Windows/Linux opens the sidebar, `/` searches, `↑`/`↓` navigate, `Enter` opens, `p` pins, `u` toggles read, `R` refreshes.
 
-Chrome supplies the side-panel frame and tab groups. Arc's browser-wide Spaces and native tab management are not available to a Chrome side-panel extension.
-
 ## Settings
 
-Choose your folders, add custom GitHub searches, and set the refresh interval, tab group color, and desktop notifications.
+Choose your folders, add custom GitHub searches, and set the refresh interval, tab group color, and desktop notifications. **Keep all PRs open in the tab group** is on by default. It tracks up to 40 matching PRs, with pinned PRs first. Turn it off to open PRs manually.
 
 <img src="docs/screenshots/settings.png" width="720" alt="PR Sidebar settings showing the GitHub browser session, folder toggles, custom folders, and refresh and notification preferences." />
 
@@ -72,9 +72,10 @@ The package is written to `dist/pr-sidebar-v<version>.zip`. The GitHub Actions w
 | `github-session.js` | Credentialed dashboard requests, pagination, status enrichment |
 | `github-page.js`, `offscreen.*` | Inert page parsing and validation |
 | `github.js` | Settings migration, session isolation, syncing, pins and unread state |
-| `background.js` | Alarms, toolbar badge and notifications |
+| `background.js`, `tab-group.js` | Alarms, toolbar badge, notifications and PR tab grouping |
 | `sidepanel.*` | Grouped folders, cached date filtering and controls |
 | `options.*` | Account status, categories, custom searches and behavior |
+| `ui.*`, `icons/` | Shared styles, avatar fallbacks and local icons |
 | `tests/` | Synthetic parser, transport, account-switch and list tests |
 
 ## Privacy

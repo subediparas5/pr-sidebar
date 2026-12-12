@@ -9,14 +9,14 @@ const pr = (id, days, reason) => ({id,number:1,title:`PR ${id}`,url:`https://git
 const fresh={...pr('1',0.1),reviewDecision:'APPROVED'},old=pr('2',12);
 const initial={settings:{...DEFAULT_SETTINGS,sessionVersion:1,folderLayoutVersion:1,showAttention:true,timeRangeDays:7},state:{authMethod:'browser',cacheVersion:1,viewer:{login:'alice',avatarUrl:'https://github.com/alice.png'},sections:{created:[fresh,old],review:[old]},attention:[old,{...fresh,reason:'ready'}],order:['review','created'],titles:{created:'Created by me',review:'Review requested'},lastSync:now},seen:{'1':true},pinned:{}};
 let db,events,requests,document;
-async function mount(overrides={}) {
+async function mount(overrides={},onMessage=async()=>({ok:true})) {
  const dom=parseHTML(readFileSync(new URL('../sidepanel.html',import.meta.url),'utf8'));
  document=dom.document;globalThis.document=document;globalThis.window=dom.window;
  globalThis.innerWidth=360;globalThis.innerHeight=650;
  // linkedom's select.value is read-only; emulate the browser's settable value.
  Object.defineProperty(dom.window.HTMLSelectElement.prototype,'value',{get(){return this.querySelector('option[selected]')?.value||this.querySelector('option')?.value||'';},set(v){this.querySelectorAll('option').forEach(o=>o.toggleAttribute('selected',o.value===String(v)));},configurable:true});
  db=structuredClone({...initial,...overrides});events=[];requests=[];
- globalThis.chrome={storage:{local:{get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(db[k])])),set:async values=>{const changes={};for(const[k,v]of Object.entries(values)){changes[k]={oldValue:db[k],newValue:v};db[k]=v;}events.forEach(fn=>fn(changes,'local'));}},onChanged:{addListener:fn=>events.push(fn)}},runtime:{sendMessage:async msg=>{requests.push(msg);return {ok:true};},getURL:p=>`chrome-extension://test/${p}`,openOptionsPage:async()=>{}},tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}}}};
+ globalThis.chrome={storage:{local:{get:async keys=>Object.fromEntries((Array.isArray(keys)?keys:[keys]).map(k=>[k,structuredClone(db[k])])),set:async values=>{const changes={};for(const[k,v]of Object.entries(values)){changes[k]={oldValue:db[k],newValue:v};db[k]=v;}events.forEach(fn=>fn(changes,'local'));}},onChanged:{addListener:fn=>events.push(fn)}},runtime:{sendMessage:async msg=>{requests.push(msg);return onMessage(msg);},getURL:p=>`chrome-extension://test/${p}`,openOptionsPage:async()=>{}},tabs:{query:async()=>[],onActivated:{addListener(){}},onUpdated:{addListener(){}}}};
  await import(`../sidepanel.js?test=${Math.random()}`);
  await new Promise(setImmediate);
  return dom.window;
@@ -115,4 +115,105 @@ test('status chips count matching PRs once and exclude old, closed and hidden re
  assert(!document.querySelector('#folders [data-key="pinned"]'));
  assert.deepEqual([...document.querySelectorAll('#folders .item .title')].map(n=>n.textContent),['PR 3','PR 3']);
  assert.equal(requests.length,0);
+});
+
+const get = id => document.getElementById(id);
+
+test('pinned PRs appear first while the same PR still counts once across folders', async () => {
+  await mount({ pinned: { [fresh.id]: { ...fresh, accountLogin: 'alice' } } });
+  assert.equal(get('folders').firstElementChild.dataset.key, 'pinned');
+  assert.equal(get('folders').querySelectorAll('.item').length, 2);
+  assert.equal(document.querySelector('.qf.ready .n').textContent, '1');
+});
+
+test('pins belong to the active account and use current review and check data', async () => {
+  const mine = { ...fresh, accountLogin: 'alice', reason: 'ready', ci: 'FAILURE' };
+  const other = { ...fresh, id: 'other', accountLogin: 'bob' };
+  await mount({ pinned: { [mine.id]: mine, [other.id]: other } });
+  const pins = document.querySelector('.folder[data-key="pinned"]');
+  assert.equal(pins.querySelectorAll('.item').length, 1);
+  assert.equal(pins.querySelector('.chip').textContent, 'Checks failing');
+});
+
+test('startup shows a skeleton before storage and while loading a new account', async () => {
+  const { document: html } = parseHTML(readFileSync(new URL('../sidepanel.html', import.meta.url), 'utf8'));
+  assert(!html.querySelector('#loading').hidden);
+  assert(html.querySelector('#app').hidden);
+
+  let finish;
+  await mount({ state: null }, () => new Promise(resolve => { finish = resolve; }));
+  assert(!get('loading').hidden);
+  assert.equal(get('app').getAttribute('aria-busy'), 'true');
+  assert.equal(get('refresh').disabled, true);
+  assert.match(get('status').textContent, /Checking/);
+  await chrome.storage.local.set({ state: { authMethod: 'browser', viewer: initial.state.viewer } });
+  assert.match(get('status').textContent, /Loading pull requests/);
+  assert(!get('loading').hidden);
+  await chrome.storage.local.set({ state: initial.state });
+  finish({ ok: true });
+  await new Promise(setImmediate);
+  assert(get('loading').hidden);
+  assert(!get('app').hidden);
+  assert.equal(get('app').getAttribute('aria-busy'), 'false');
+  assert.match(get('status').textContent, /Updated/);
+});
+
+test('cached refresh keeps rows visible, prevents repeated requests and retains the cache on failure', async () => {
+  let fail;
+  await mount({}, () => new Promise((_, reject) => { fail = reject; }));
+  const item = document.querySelector('.item');
+  get('refresh').click();
+  get('refresh').click();
+  assert.equal(requests.length, 1);
+  assert.match(get('status').textContent, /Refreshing/);
+  assert(get('loading').hidden);
+  assert.equal(document.querySelector('.item'), item);
+  fail(new Error('No worker'));
+  await new Promise(setImmediate);
+  assert(!get('error').hidden);
+  assert.match(get('error').textContent, /saved results/);
+  assert(document.querySelector('.item'));
+  assert.equal(get('refresh').disabled, false);
+});
+
+test('first sync failure is recoverable and sign-out clears the previous account', async () => {
+  await mount({ state: { error: 'Offline' } });
+  assert(!get('failed').hidden);
+  assert(get('loading').hidden);
+  assert.equal(get('failure').textContent, 'Offline');
+  assert.doesNotMatch(get('status').textContent, /Loading/);
+  get('try-again').click();
+  assert(!get('loading').hidden);
+  await chrome.storage.local.set({ state: initial.state });
+  await new Promise(setImmediate);
+  assert(get('failed').hidden);
+  assert(document.querySelector('.item'));
+  await chrome.storage.local.set({ state: { needsLogin: true, error: 'Sign in to GitHub.' } });
+  assert(!get('empty').hidden);
+  assert(get('app').hidden);
+  assert(get('failed').hidden);
+  assert(!document.querySelector('.item'));
+  assert.equal(get('avatar').getAttribute('src'), null);
+  assert.equal(get('signin-help').textContent, 'Sign in to GitHub.');
+});
+
+test('clearing an empty search retains saved preferences and requires no sync', async () => {
+  const win = await mount();
+  get('filter').value = 'not-a-real-match';
+  get('filter').dispatchEvent(new win.Event('input'));
+  assert.match(get('folders').textContent, /No matches/);
+  get('folders').querySelector('button').click();
+  assert.equal(get('filter').value, '');
+  assert(document.querySelector('.item'));
+  assert.equal(get('range').value, '7');
+  assert.equal(requests.length, 0);
+});
+
+test('empty folder configuration offers setup and a failed check is distinct from requested changes', async () => {
+  await mount({ state: { ...initial.state, sections: {}, order: [] } });
+  assert.match(get('folders').textContent, /Choose your folders/);
+  const failing = { ...fresh, ci: 'FAILURE' };
+  await chrome.storage.local.set({ state: { ...initial.state, sections: { created: [failing] }, order: ['created'] } });
+  assert.equal(document.querySelector('.chip').textContent, 'Checks failing');
+  assert.equal(document.querySelector('.qf.failing .n').textContent, '1');
 });

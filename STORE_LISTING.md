@@ -4,7 +4,7 @@
 PR Sidebar: GitHub Pull Requests
 
 ## Short description
-Arc-style live folders for your GitHub pull requests in Chrome's side panel. Reviews, CI status and unread dots at a glance.
+Track GitHub pull requests, reviews and CI checks in Chrome’s side panel. Pin PRs and organize them into live folders.
 
 ## Detailed description
 
@@ -14,14 +14,14 @@ PR Sidebar uses the GitHub session already signed into your Chrome profile. No O
 
 • Compact, collapsible folders with repository avatars and a timeline of unread PRs
 • Review, Changes, Failing and Ready quick filters across your category folders
-• Labels for Needs your review, Opened by you, Team review, Assigned to you, and more
+• Labels for Needs review, Opened by you, Team review, Assigned to you, and more
 • Repository filters in View options and category controls in Settings
 • Visible time range and text search, applied instantly to cached PRs
 • Review decisions and CI status when GitHub provides them
-• Unread dots and a peek at new/current PRs while the folder is collapsed
+• Unread dots and repository previews in collapsed folders
 • Pinned PRs, custom search folders, repository grouping and draft hiding
 • Light and dark themes and optional desktop notifications
-• PRs open in a dedicated tab group, reusing existing tabs
+• Up to 40 PRs open automatically in a dedicated tab group, reusing existing tabs. Turn off automatic opening in Settings.
 • Cache refresh every two minutes by default, plus manual refresh
 
 Your PR data and preferences remain in this browser. The extension reads GitHub's web dashboard and never reads or stores session cookies. No tracking, analytics, or external backend.
@@ -45,6 +45,6 @@ Shows the user's GitHub pull requests in Chrome's side panel and opens them in a
 
 ## Assets
 - Icons: `icons/`
-- Existing promotional assets: `design/store/`
-- Verify `docs/screenshots/` images against the current browser-session build before store publication.
+- Promotional tile and store previews: `design/store/`
+- Sidebar and settings screenshots with sample data: `docs/screenshots/`
 - A public privacy policy URL is still needed before store submission.

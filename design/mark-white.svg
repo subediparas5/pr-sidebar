@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <path d="M70 84v88" stroke="#fff" stroke-width="14" stroke-linecap="round"/>
-  <circle cx="70" cy="80" r="26" fill="#fff"/>
-  <circle cx="70" cy="176" r="16" fill="none" stroke="#fff" stroke-width="14"/>
-  <rect x="118" y="64" width="102" height="32" rx="16" fill="#fff"/>
-  <rect x="118" y="160" width="78" height="32" rx="16" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <mask id="check">
+    <rect width="128" height="128" fill="white"/>
+    <path d="M58 55Q75 43 60 24" fill="none" stroke="black" stroke-width="7.5"/>
+    <circle cx="60" cy="24" r="8.5"/>
+    <path d="M33 38 58 55 93 32" fill="none" stroke="black" stroke-width="8"/>
+    <circle cx="33" cy="38" r="9"/>
+    <circle cx="58" cy="55" r="9"/>
+    <circle cx="93" cy="32" r="9"/>
+  </mask>
+  <path d="M53 8Q64 2 75 8L118 32Q130 39 118 47L75 73Q64 80 53 73L10 47Q-2 39 10 32Z" mask="url(#check)" fill="white"/>
+  <path d="M11 64 56 91Q64 96 72 91L117 64M11 87 56 114Q64 119 72 114L117 87" fill="none" stroke="white" stroke-width="12" stroke-linecap="round"/>
 </svg>
