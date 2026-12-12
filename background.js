@@ -9,14 +9,12 @@ async function setup() {
   sync();
 }
 
-chrome.runtime.onInstalled.addListener((details) => {
+function start() {
   setup();
   groupOpenPrTabs().then(scheduleTabSync);
-});
-chrome.runtime.onStartup.addListener(() => {
-  setup();
-  groupOpenPrTabs().then(scheduleTabSync);
-});
+}
+chrome.runtime.onInstalled.addListener(start);
+chrome.runtime.onStartup.addListener(start);
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === 'sync') sync();
@@ -63,7 +61,7 @@ chrome.notifications.onClicked.addListener(async (nid) => {
 });
 
 // ---------- Direct PR tabs ----------
-// Any tab that lands on a PR (pasted URL, link click, GitHub navigation) joins the PR group, like Arc.
+// Any tab that lands on a PR (pasted URL, link click, GitHub navigation) joins the PR group.
 // A tab is grouped only when it arrives at a different PR, so a PR tab the user drags out of the
 // group stays out until it navigates to another PR. Tabs in the user's own groups are left alone.
 
@@ -133,13 +131,14 @@ function scheduleTabSync() {
 async function syncLiveFolder() {
   const settings = await getSettings();
   if (!settings.keepTabsOpen) return;
-  const { state, pinned, view, autoOpenedPrs = {} } = await chrome.storage.local.get(['state', 'pinned', 'view', 'autoOpenedPrs']);
+  const { state, pinned, view } = await chrome.storage.local.get(['state', 'pinned', 'view']);
   if (!state?.sections || state.needsLogin) return;
-  const { dismissedPrs = {} } = await chrome.storage.session.get('dismissedPrs');
+  // Chrome tab IDs are only meaningful within the browser session.
+  const { dismissedPrs, autoOpenedPrs } = await chrome.storage.session.get(['dismissedPrs', 'autoOpenedPrs']);
   const next = await syncPrTabs(wantedPRs(state, pinned, settings, view), {
     autoOpened: autoOpenedPrs, dismissed: dismissedPrs, onOpened: discardWhenLoaded,
   });
-  await chrome.storage.local.set({ autoOpenedPrs: next });
+  await chrome.storage.session.set({ autoOpenedPrs: next });
 }
 
 function discardWhenLoaded(tabId) {

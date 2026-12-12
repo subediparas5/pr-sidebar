@@ -1,5 +1,4 @@
-// Keeps every GitHub pull request tab in the window's "Pull Requests" tab group (the Arc-style space),
-// whether it was opened from the sidebar, a notification, a pasted link or a link on a page.
+// Group GitHub PR tabs opened from the sidebar, notifications or direct links.
 
 const PR_PATH = /^\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:[/?#]|$)/;
 
@@ -60,8 +59,8 @@ export function wantedPRs(state, pinned = {}, settings = {}, view = {}, limit = 
   return [...out].slice(0, limit).map(([key, url]) => ({ key, url }));
 }
 
-// Opens a background tab for each wanted PR that has none, and closes tabs this opened whose PR left
-// the sidebar. PRs whose tab the user closed (`dismissed`) are not reopened. Returns the new autoOpened map.
+// Track the exact tab ID for each automatically opened PR. A user can close it
+// and reopen the same URL in a different tab before the next sync.
 export function syncPrTabs(wanted, { autoOpened = {}, dismissed = {}, onOpened = () => {} } = {}) {
   return serial(async () => {
     const { settings } = await chrome.storage.local.get('settings');
@@ -81,21 +80,27 @@ export function syncPrTabs(wanted, { autoOpened = {}, dismissed = {}, onOpened =
     const next = {};
     const wantedKeys = new Set(wanted.map((w) => w.key));
     for (const { key, url } of wanted) {
-      if (tabByKey.has(key)) { if (autoOpened[key]) next[key] = true; continue; }
+      const existing = tabByKey.get(key);
+      if (existing) {
+        if (existing.id === autoOpened[key] && !existing.pinned) next[key] = existing.id;
+        continue;
+      }
       if (dismissed[key]) continue;
       const tab = await chrome.tabs.create({ url, windowId: winId, active: false });
       if (groupId == null) {
         groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: winId } });
         await chrome.tabGroups.update(groupId, { title, color, collapsed: false });
       } else await chrome.tabs.group({ groupId, tabIds: [tab.id] });
-      next[key] = true;
+      next[key] = tab.id;
       onOpened(tab.id);
     }
     // Close tabs we opened for PRs that are no longer in the sidebar (merged, closed, filtered out).
     for (const key of Object.keys(autoOpened)) {
       if (wantedKeys.has(key)) continue;
       const tab = tabByKey.get(key);
-      if (tab && !tab.active) await chrome.tabs.remove(tab.id).catch(() => {});
+      if (tab && tab.id === autoOpened[key] && !tab.active && !tab.pinned) {
+        await chrome.tabs.remove(tab.id).catch(() => {});
+      }
     }
     return next;
   });

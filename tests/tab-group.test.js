@@ -72,11 +72,26 @@ test('syncPrTabs opens missing PRs in one group, skips dismissed and closes stal
     },
   };
   const wanted = [1, 2, 3].map((n) => ({ key: `acme/api#${n}`, url: `https://github.com/acme/api/pull/${n}` }));
-  const result = await syncPrTabs(wanted, { autoOpened: { 'acme/api#7': true }, dismissed: { 'acme/api#3': true }, onOpened: (id) => opened.push(id) });
-  assert.deepEqual(Object.keys(result), ['acme/api#2']);
+  const result = await syncPrTabs(wanted, { autoOpened: { 'acme/api#7': 2 }, dismissed: { 'acme/api#3': true }, onOpened: (id) => opened.push(id) });
+  assert.deepEqual(result, { 'acme/api#2': opened[0] });
   assert.equal(opened.length, 1);
   assert.equal(groups.length, 1);
   assert.equal(groups[0].title, 'PRs');
   assert.ok(!tabs.has(2), 'tab for a PR that left the sidebar is closed');
   assert.ok(tabs.has(1), 'user-opened tab is kept');
+});
+
+test('tab cleanup leaves a manually reopened PR and pinned tabs alone', async () => {
+  const { tabs } = fakeChrome();
+  tabs[1].url = pr(1).url;
+  tabs[2].url = pr(2).url;
+  tabs[3].url = pr(3).url;
+  chrome.windows.getAll = async () => [{ id: 9, focused: true }];
+  chrome.tabs.query = async () => Object.values(tabs);
+  const closed = [];
+  chrome.tabs.remove = async id => { closed.push(id); };
+
+  const autoOpened = { 'acme/api#1': 99, 'acme/api#2': 2, 'acme/api#3': 3 };
+  await syncPrTabs([], { autoOpened });
+  assert.deepEqual(closed, [2]);
 });
